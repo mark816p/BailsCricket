@@ -36,7 +36,7 @@ const SearchPage = (() => {
     _matchTeam1 = _matchTeam2 = _matchDateFrom = _matchDateTo = '';
     Utils.render(`
       <div class="page-title">Search</div>
-      <div class="search-wrap">
+      <div class="search-wrap" id="search-input-wrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input class="search-input" type="search" id="search-input" placeholder="Search…" autocomplete="off"/>
       </div>
@@ -57,11 +57,17 @@ const SearchPage = (() => {
       <div id="search-results">${emptyState()}</div>
     `);
     const inp = document.getElementById('search-input');
+    const wrap = document.getElementById('search-input-wrap');
     inp.oninput = e => debounceSearch(e.target.value);
-    inp.focus();
     // For match tab, skip the text input and show smart UI immediately
-    if (activeType === 'match') { inp.style.display = 'none'; renderMatchUI(); }
-    else { inp.style.display = ''; inp.placeholder = placeholderFor(activeType); }
+    if (activeType === 'match') {
+      if (wrap) wrap.style.display = 'none';
+      renderMatchUI();
+    } else {
+      if (wrap) wrap.style.display = '';
+      inp.placeholder = placeholderFor(activeType);
+      inp.focus();
+    }
   }
 
   function placeholderFor(t) {
@@ -89,13 +95,14 @@ const SearchPage = (() => {
       b.className = `btn btn-sm ${b.id === 'filter-'+t ? 'btn-accent' : 'btn-outline'}`;
     });
     const inp = document.getElementById('search-input');
+    const wrap = document.getElementById('search-input-wrap');
     if (!inp) return;
     if (t === 'match') {
-      inp.style.display = 'none';
+      if (wrap) wrap.style.display = 'none';
       document.getElementById('search-results').innerHTML = '';
       renderMatchUI();
     } else {
-      inp.style.display = '';
+      if (wrap) wrap.style.display = '';
       inp.placeholder = placeholderFor(t);
       inp.value = '';
       document.getElementById('search-results').innerHTML = emptyState();
@@ -379,6 +386,10 @@ const SearchPage = (() => {
     // Sync directly from inputs in case user typed without clicking autocomplete
     const inp1 = document.getElementById('match-team1-inp');
     const inp2 = document.getElementById('match-team2-inp');
+    const dd1  = document.getElementById('match-team1-dd');
+    const dd2  = document.getElementById('match-team2-dd');
+    if (dd1) dd1.style.display = 'none';
+    if (dd2) dd2.style.display = 'none';
     if (inp1) _matchTeam1 = inp1.value.trim();
     if (inp2) _matchTeam2 = inp2.value.trim();
 

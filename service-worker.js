@@ -8,7 +8,7 @@
 // indefinitely — the browser only checks for SW updates by diffing this file's
 // bytes, so if this string never changes, the old service worker (and its old
 // cache) never gets replaced, even after a fresh `firebase deploy`.
-const CACHE_NAME = 'bails-v30-spark';
+const CACHE_NAME = 'bails-v31-spark';
 
 const STATIC_ASSETS = [
   '/', '/index.html', '/css/main.css',
