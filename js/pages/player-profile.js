@@ -118,28 +118,48 @@ const PlayerProfilePage = (() => {
       if (!p) {
          p = { name: extName, role: 'Player', country: '', image: '', batStyle: '', bowlStyle: '' };
       }
-      
+
+      let wikiBio = '';
+      if (!p.image) {
+        try {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const tid = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+          const wRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.name)}`, ctrl ? { signal: ctrl.signal } : undefined);
+          if (tid) clearTimeout(tid);
+          if (wRes.ok) {
+            const wData = await wRes.json();
+            if (wData.thumbnail && wData.thumbnail.source) p.image = wData.thumbnail.source;
+            if (wData.extract && /cricket/i.test(`${wData.description || ''} ${wData.extract}`)) {
+              wikiBio = wData.extract;
+            }
+          }
+        } catch (_) {}
+      }
+
       const pic = p.image || Utils.initialsAvatar(p.name||'?');
-      const roleBadge = p.role ? `<span class="badge" style="background:var(--surface2);color:var(--text)">${p.role}</span>` : '';
-      const ctryBadge = p.country ? `<span class="badge" style="background:var(--surface2);color:var(--text)">${p.country}</span>` : '';
+      const roleBadge = p.role ? `<span class="badge" style="background:var(--surface2);color:var(--text)">${Utils.escapeHtml(p.role)}</span>` : '';
+      const ctryBadge = p.country ? `<span class="badge" style="background:var(--surface2);color:var(--text)">${Utils.escapeHtml(p.country)}</span>` : '';
       
       const html = `
       <div class="dash-layout">
         <div class="dash-main">
+          <a href="#/search" onclick="Router.back(); return false;" class="btn btn-ghost btn-sm" style="margin-bottom:12px;padding-left:0">← Back</a>
           <!-- Profile Header -->
           <div class="card card-body" style="display:flex;align-items:center;gap:16px;margin-bottom:24px">
-            <div style="width:80px;height:80px;border-radius:50%;background:var(--surface2);background-image:url('${pic}');background-size:cover;background-position:center;border:2px solid var(--border)"></div>
-            <div style="flex:1">
+            <div style="width:80px;height:80px;border-radius:50%;background:var(--surface2);background-image:url('${Utils.escapeHtml(pic)}');background-size:cover;background-position:center;border:2px solid var(--border);flex-shrink:0"></div>
+            <div style="flex:1;min-width:0">
               <div style="font-size:24px;font-weight:800">${Utils.escapeHtml(p.name)}</div>
               <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">${roleBadge}${ctryBadge}</div>
               <div style="margin-top:8px;font-size:13px;color:var(--muted)">
-                ${p.batStyle ? `<div>🏏 ${p.batStyle}</div>` : ''}
-                ${p.bowlStyle ? `<div>🥎 ${p.bowlStyle}</div>` : ''}
+                ${p.batStyle ? `<div>🏏 ${Utils.escapeHtml(p.batStyle)}</div>` : ''}
+                ${p.bowlStyle ? `<div>🥎 ${Utils.escapeHtml(p.bowlStyle)}</div>` : ''}
               </div>
             </div>
             <button class="btn btn-primary" onclick="Utils.toast('Added to favorites!', 'success')">⭐ Follow</button>
           </div>
           
+          ${wikiBio ? `<div class="card card-body" style="margin-bottom:16px"><div style="font-weight:700;margin-bottom:6px">Career Overview</div><p class="text-sm text-muted" style="line-height:1.6">${Utils.escapeHtml(wikiBio)}</p></div>` : ''}
+
           <div class="empty-state" style="padding:40px 20px">
             <div class="empty-icon">📊</div>
             <div class="empty-title">Official Stats</div>

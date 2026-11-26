@@ -221,12 +221,17 @@ const TournamentDetailPage = (() => {
   async function toggleFollow() {
     const user = Auth.getUser(); if (!user) { Router.navigate('/login'); return; }
     const profile = Auth.getProfile();
-    const isFollowing = (profile?.followingTournaments||[]).includes(tournamentId);
+    const current = profile?.followingTournaments || [];
+    const isFollowing = current.includes(tournamentId);
+    const updated = isFollowing
+      ? current.filter(id => id !== tournamentId)
+      : [...current, tournamentId];
     await db.collection('users').doc(user.uid).update({
       followingTournaments: isFollowing
         ? firebase.firestore.FieldValue.arrayRemove(tournamentId)
         : firebase.firestore.FieldValue.arrayUnion(tournamentId)
     });
+    if (Auth.patchProfile) Auth.patchProfile({ followingTournaments: updated });
     Utils.toast(isFollowing ? 'Unfollowed.' : 'Following tournament!', 'success');
     await fetchData(); renderLayout();
   }

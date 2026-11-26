@@ -13,7 +13,25 @@ const Auth = (() => {
   };
 
   function onAuthChange(fn) { listeners.push(fn); }
-  function whenReady() { return _readyPromise; }
+  function whenReady(maxWaitMs = 1500) {
+    return Promise.race([
+      _readyPromise,
+      new Promise(r => setTimeout(r, maxWaitMs))
+    ]);
+  }
+
+  function patchProfile(partial) {
+    if (!partial || typeof partial !== 'object') return;
+    userProfile = { ...(userProfile || {}), ...partial };
+    updateNav(currentUser);
+  }
+
+  async function refreshProfile() {
+    if (!currentUser) return null;
+    await loadProfile(currentUser.uid);
+    updateNav(currentUser);
+    return userProfile;
+  }
 
   function init() {
     auth.onAuthStateChanged(async user => {
@@ -198,5 +216,5 @@ const Auth = (() => {
   }
 
   return { init, signIn, signOut, onAuthChange, whenReady, requireAuth,
-           getUser, getProfile, isAdmin, isHost, startGuestPrompt };
+           getUser, getProfile, refreshProfile, patchProfile, isAdmin, isHost, startGuestPrompt };
 })();

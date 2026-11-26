@@ -3,6 +3,7 @@
 const ProfilePage = (() => {
   async function render() {
     Utils.setActivePage('profile');
+    await Auth.whenReady();
     const user = Auth.getUser();
     if (!user) {
       Utils.render(`
@@ -143,24 +144,37 @@ const ProfilePage = (() => {
 
   async function setStat(field, value) {
     const user = Auth.getUser();
-    await db.collection('users').doc(user.uid).update({ [field]: value });
-    Utils.toast('Saved!','success');
-    setTimeout(render, 200);
+    if (!user) return;
+    try {
+      await db.collection('users').doc(user.uid).update({ [field]: value });
+      Auth.patchProfile({ [field]: value });
+      Utils.toast('Saved!','success');
+      render();
+    } catch (e) {
+      Utils.toast('Failed to save setting.', 'error');
+    }
   }
 
   async function toggleWK() {
     const profile = Auth.getProfile();
     const newVal = !profile?.isWicketkeeper;
     const user = Auth.getUser();
-    await db.collection('users').doc(user.uid).update({ isWicketkeeper: newVal });
-    document.getElementById('wk-check')?.classList.toggle('checked', newVal);
+    if (!user) return;
+    try {
+      await db.collection('users').doc(user.uid).update({ isWicketkeeper: newVal });
+      Auth.patchProfile({ isWicketkeeper: newVal });
+      document.getElementById('wk-check')?.classList.toggle('checked', newVal);
+      Utils.toast('Saved!', 'success');
+    } catch (e) {
+      Utils.toast('Failed to save setting.', 'error');
+    }
   }
 
   function editDisplayName() {
     const profile = Auth.getProfile();
     Utils.modal(`
       <div class="modal-header"><h2 class="modal-title">Edit Display Name</h2><button class="modal-close" onclick="Utils.closeModal()">✕</button></div>
-      <div class="form-group"><label class="form-label">Display Name</label><input type="text" id="edit-dn" value="${profile?.displayName||''}"/></div>
+      <div class="form-group"><label class="form-label">Display Name</label><input type="text" id="edit-dn" value="${Utils.escapeHtml(profile?.displayName||'')}"/></div>
       <button class="btn btn-accent btn-full" onclick="ProfilePage.saveDisplayName()">Save</button>
     `);
   }
@@ -168,9 +182,14 @@ const ProfilePage = (() => {
   async function saveDisplayName() {
     const val = document.getElementById('edit-dn')?.value.trim();
     if (!val) { Utils.toast('Enter a name.','error'); return; }
-    await db.collection('users').doc(Auth.getUser().uid).update({ displayName: val });
-    Utils.closeModal(); Utils.toast('Display name updated!','success');
-    render();
+    try {
+      await db.collection('users').doc(Auth.getUser().uid).update({ displayName: val });
+      Auth.patchProfile({ displayName: val });
+      Utils.closeModal(); Utils.toast('Display name updated!','success');
+      render();
+    } catch (e) {
+      Utils.toast('Failed to update display name.', 'error');
+    }
   }
 
   // Compress image client-side → save base64 string to Firestore user document
@@ -181,11 +200,16 @@ const ProfilePage = (() => {
     const base64 = await Utils.compressToBase64(file, 100); // ≤100 KB → base64 ≈ 136 KB
     if (!base64) { Utils.toast('Compression failed.','error'); return; }
     const user = Auth.getUser();
-    // Store base64 string in Firestore user document (well within 1 MB doc limit)
-    await db.collection('users').doc(user.uid).update({ profilePic: base64 });
-    const img = document.getElementById('profile-pic-img');
-    if (img) img.src = base64;
-    Utils.toast('Profile picture updated!','success');
+    try {
+      // Store base64 string in Firestore user document (well within 1 MB doc limit)
+      await db.collection('users').doc(user.uid).update({ profilePic: base64 });
+      Auth.patchProfile({ profilePic: base64 });
+      const img = document.getElementById('profile-pic-img');
+      if (img) img.src = base64;
+      Utils.toast('Profile picture updated!','success');
+    } catch (e) {
+      Utils.toast('Failed to save profile picture.', 'error');
+    }
   }
 
   return { render, setStat, toggleWK, editDisplayName, saveDisplayName, handlePicChange };

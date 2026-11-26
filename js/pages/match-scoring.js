@@ -71,7 +71,7 @@ const MatchScoringPage = (() => {
 
   // ── RENDER ENTRY POINT ────────────────────────────────────────────
   async function render(path, parts, params) {
-    matchId = params.id;
+    matchId = params?.id || matchId;
     Utils.render(`<div class="page-loading"><div class="page-loading-spinner"></div><div>Loading…</div></div>`);
     try {
       await Auth.whenReady();
@@ -105,7 +105,7 @@ const MatchScoringPage = (() => {
       }
     } catch(e) {
       console.error('match-scoring render error:', e);
-      Utils.render(`<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load</div><div class="empty-desc">${e.message||'Check connection and try again.'}</div><button class="btn btn-accent" style="margin-top:16px" onclick="MatchScoringPage.render()">Retry</button></div>`);
+      Utils.render(`<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load</div><div class="empty-desc">${Utils.escapeHtml(e.message||'Check connection and try again.')}</div><button class="btn btn-accent" style="margin-top:16px" onclick="MatchScoringPage.render(null, null, {id: '${Utils.escapeHtml(matchId)}'})">Retry</button></div>`);
     }
   }
 
@@ -403,11 +403,11 @@ const MatchScoringPage = (() => {
         </div>
 
         <div class="review-row">
-          <button class="btn btn-sm btn-outline review-btn" onclick="MatchScoringPage.takeReview('${match.team1Id}','${match.team1Name||'Team 1'}')">
-            Review — ${match.team1Name||'T1'} (${rev1} left)
+          <button class="btn btn-sm btn-outline review-btn" onclick="MatchScoringPage.takeReview('${match.team1Id}','${(match.team1Name||'Team 1').replace(/'/g,"\\'")}')">
+            Review — ${Utils.escapeHtml(match.team1Name||'T1')} (${rev1} left)
           </button>
-          <button class="btn btn-sm btn-outline review-btn" onclick="MatchScoringPage.takeReview('${match.team2Id}','${match.team2Name||'Team 2'}')">
-            Review — ${match.team2Name||'T2'} (${rev2} left)
+          <button class="btn btn-sm btn-outline review-btn" onclick="MatchScoringPage.takeReview('${match.team2Id}','${(match.team2Name||'Team 2').replace(/'/g,"\\'")}')">
+            Review — ${Utils.escapeHtml(match.team2Name||'T2')} (${rev2} left)
           </button>
         </div>
 
@@ -663,7 +663,13 @@ const MatchScoringPage = (() => {
       ]);
 
       try {
-        if (newWickets >= 10 || newBalls >= maxBalls) {
+        const newRuns = (inn.runs || 0) + totalRuns;
+        const isChasingInnings = idx === 1 || (match.superOver && match.superOverStartIdx != null && idx === match.superOverStartIdx + 1);
+        const prevInn = isChasingInnings ? (match.innings || [])[idx - 1] : null;
+        const chaseTarget = prevInn ? (match.dlsApplied && !match.superOver ? match.dlsTarget : prevInn.runs + 1) : null;
+        const targetReached = chaseTarget != null && newRuns >= chaseTarget;
+
+        if (newWickets >= 10 || newBalls >= maxBalls || targetReached) {
           match = { id:matchId, ...(await db.collection('matches').doc(matchId).get()).data() };
           normalizeInnings(match);
           await handleInningsEnd();
@@ -861,18 +867,19 @@ const MatchScoringPage = (() => {
   // ── INNINGS TRANSITION ────────────────────────────────────────────
   async function handleInningsEnd() {
     const idx = inningsIdx();
-    if (idx === 0) {
-      Utils.toast('1st innings complete! Setting up 2nd innings…', 'info');
-      const inn1 = match.innings[0];
-      const inn2Stub = {
-        battingTeamId:inn1.bowlingTeamId, battingTeamName:inn1.bowlingTeamName,
-        bowlingTeamId:inn1.battingTeamId, bowlingTeamName:inn1.battingTeamName,
+    const isFirstOfPair = idx === 0 || (match.superOver && match.superOverStartIdx != null && idx === match.superOverStartIdx);
+    if (isFirstOfPair) {
+      Utils.toast(idx === 0 ? '1st innings complete! Setting up 2nd innings…' : 'Super Over 1st innings complete! Setting up 2nd innings…', 'info');
+      const curInn = match.innings[idx];
+      const nextStub = {
+        battingTeamId:curInn.bowlingTeamId, battingTeamName:curInn.bowlingTeamName,
+        bowlingTeamId:curInn.battingTeamId, bowlingTeamName:curInn.battingTeamName,
         runs:0, wickets:0, balls:0, partnerships:[],
         powerplayRuns:0, powerplayWickets:0,
         batters:{}, bowlers:{}, striker:null, nonStriker:null,
         currentBowler:null, currentPartnership:null
       };
-      await db.collection('matches').doc(matchId).update({ innings: [match.innings[0], inn2Stub] });
+      await db.collection('matches').doc(matchId).update({ innings: [...match.innings, nextStub] });
       match = { id:matchId, ...(await db.collection('matches').doc(matchId).get()).data() };
       normalizeInnings(match);
       await setupNewInningsOpeners();
@@ -992,13 +999,14 @@ const MatchScoringPage = (() => {
   async function startSuperOver() {
     Utils.toast('Starting Super Over!','success');
     const inn1 = match.innings[0];
+    const soStartIdx = match.innings.length;
     const soStub = {
       battingTeamId:inn1.bowlingTeamId, battingTeamName:inn1.bowlingTeamName,
       bowlingTeamId:inn1.battingTeamId, bowlingTeamName:inn1.battingTeamName,
       runs:0, wickets:0, balls:0, partnerships:[], powerplayRuns:0, powerplayWickets:0,
       batters:{}, bowlers:{}, striker:null, nonStriker:null, currentBowler:null, currentPartnership:null
     };
-    await db.collection('matches').doc(matchId).update({ superOver:true, overs:1, innings:[...match.innings, soStub] });
+    await db.collection('matches').doc(matchId).update({ superOver:true, superOverStartIdx: soStartIdx, overs:1, innings:[...match.innings, soStub] });
     match = { id:matchId, ...(await db.collection('matches').doc(matchId).get()).data() };
     normalizeInnings(match);
     await setupNewInningsOpeners();
@@ -1032,12 +1040,18 @@ const MatchScoringPage = (() => {
   }
   async function applyDLS() {
     const inn1 = match.innings[0];
-    const target = Utils.calcDLSTarget(inn1.runs, match.overs||50, parseInt(document.getElementById('dls-overs').value), parseInt(document.getElementById('dls-wickets').value));
-    await db.collection('matches').doc(matchId).update({ dlsApplied:true, dlsTarget:target, dlsOvers:parseInt(document.getElementById('dls-overs').value) });
+    const dlsOvers = parseInt(document.getElementById('dls-overs')?.value, 10);
+    const dlsWickets = parseInt(document.getElementById('dls-wickets')?.value, 10);
+    if (!Number.isFinite(dlsOvers) || dlsOvers < 1 || !Number.isFinite(dlsWickets) || dlsWickets < 0 || dlsWickets > 9) {
+      Utils.toast('Enter valid DLS overs and wickets.', 'error');
+      return;
+    }
+    const target = Utils.calcDLSTarget(inn1.runs, match.overs||50, dlsOvers, dlsWickets);
+    await db.collection('matches').doc(matchId).update({ dlsApplied:true, dlsTarget:target, dlsOvers });
     match = { id:matchId, ...(await db.collection('matches').doc(matchId).get()).data() };
     normalizeInnings(match);
     Utils.closeModal();
-    Utils.toast(`DLS target: ${target} in ${document.getElementById('dls-overs').value} overs.`,'success');
+    Utils.toast(`DLS target: ${target} in ${dlsOvers} overs.`,'success');
     renderScoring();
   }
 
@@ -1048,19 +1062,18 @@ const MatchScoringPage = (() => {
   }
 
   async function endMatch() {
-    const inn1 = match.innings[0];
-    const inn2 = match.innings.slice(-1)[0];
+    const inningsList = match.innings || [];
+    const inn1 = match.superOver && match.superOverStartIdx != null ? inningsList[match.superOverStartIdx] : inningsList[0];
+    const inn2 = inningsList.slice(-1)[0];
     let result='draw', resultText='Match drawn.';
-    if (inn1 && inn2 && match.innings.length > 1) {
-      const target = match.dlsApplied ? match.dlsTarget : inn1.runs + 1;
-      // Determine WHICH match team (team1Id or team2Id) corresponds to each innings
-      // battingTeamId. This is necessary because batting order is decided by toss
-      // and may not match the team1/team2 registration order.
+    if (inn1 && inn2 && inningsList.length > 1 && inn1 !== inn2) {
+      const target = (match.dlsApplied && !match.superOver) ? match.dlsTarget : inn1.runs + 1;
+      const parScore = target - 1;
       const inn1TeamKey = inn1.battingTeamId === match.team1Id ? 'team1' : 'team2';
       const inn2TeamKey = inn2.battingTeamId === match.team1Id ? 'team1' : 'team2';
       if      (inn2.runs >= target)      { result=inn2TeamKey; resultText=`${inn2.battingTeamName} won by ${10-(inn2.wickets??0)} wicket${(inn2.wickets??0)<9?'s':''}.`; }
-      else if (inn1.runs > inn2.runs)    { result=inn1TeamKey; resultText=`${inn1.battingTeamName} won by ${inn1.runs-inn2.runs} run${inn1.runs-inn2.runs!==1?'s':''}.`; }
-      else if (inn1.runs === inn2.runs)  { result='tie';       resultText='Match tied!'; }
+      else if (parScore > inn2.runs)     { const margin = parScore - inn2.runs; result=inn1TeamKey; resultText=`${inn1.battingTeamName} won by ${margin} run${margin!==1?'s':''}.`; }
+      else if (parScore === inn2.runs)   { result='tie';       resultText='Match tied!'; }
     }
     await db.collection('matches').doc(matchId).update({ status:'completed', result, resultText });
     Utils.toast(resultText,'success');

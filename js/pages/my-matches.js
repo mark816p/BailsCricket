@@ -4,6 +4,7 @@ const MyMatchesPage = (() => {
 
   async function render() {
     Utils.setActivePage('my-matches');
+    await Auth.whenReady();
     const user = Auth.getUser();
     if (!user) {
       Utils.render(`<div class="empty-state"><div class="empty-icon">🔐</div><div class="empty-title">Sign in required</div><a href="#/login" class="btn btn-accent mt-16">Sign In</a></div>`);

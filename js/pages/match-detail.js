@@ -1,6 +1,6 @@
 // BAILS — MATCH DETAIL
 const MatchDetailPage = (() => {
-  let matchId, match, unsubscribe;
+  let matchId, match, unsubscribe, chatUnsubscribe;
 
   // ── INNINGS NORMALIZER (mirrors match-scoring.js) ─────────────────
   function normalizeInnings(m) {
@@ -23,14 +23,15 @@ const MatchDetailPage = (() => {
   }
 
   async function render(path, parts, params) {
-    matchId = params.id;
+    matchId = params?.id || matchId;
     if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+    if (chatUnsubscribe) { chatUnsubscribe(); chatUnsubscribe = null; }
     Utils.render(`<div class="page-loading"><div class="page-loading-spinner"></div><div>Loading…</div></div>`);
     try {
       await loadData();
     } catch(e) {
       console.error('match-detail render error:', e);
-      Utils.render(`<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load</div><div class="empty-desc">${e.message}</div><button class="btn btn-accent" style="margin-top:16px" onclick="MatchDetailPage.render()">Retry</button></div>`);
+      Utils.render(`<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load</div><div class="empty-desc">${Utils.escapeHtml(e.message)}</div><button class="btn btn-accent" style="margin-top:16px" onclick="MatchDetailPage.render(null, null, {id: '${Utils.escapeHtml(matchId)}'})">Retry</button></div>`);
     }
   }
 
@@ -78,7 +79,7 @@ const MatchDetailPage = (() => {
             <button class="btn btn-sm btn-outline" onclick="Utils.showQR('${location.origin}${location.pathname}#/match/${matchId}')">📲</button>
           </div>
         </div>
-        ${renderLiveScore()}
+        <div data-live-score>${renderLiveScore()}</div>
         ${match.resultText ? `<div class="result-text">${Utils.escapeHtml(match.resultText)}</div>` : ''}
         ${match.toss ? `<div class="text-xs text-muted" style="margin-top:6px">${Utils.escapeHtml(match.toss)}</div>` : ''}
       </div>
@@ -144,6 +145,7 @@ const MatchDetailPage = (() => {
   function renderTab(t) {
     const body = document.getElementById('md-tab-body');
     if (!body) return;
+    if (t !== 'chat' && chatUnsubscribe) { chatUnsubscribe(); chatUnsubscribe = null; }
     if      (t==='score')       body.innerHTML = renderScoreTab();
     else if (t==='worm')        { body.innerHTML = '<canvas id="worm-canvas" style="width:100%;max-height:340px"></canvas><div class="worm-legend" id="worm-legend"></div>'; drawWormChart(); }
     else if (t==='commentary')  { body.innerHTML = '<div id="commentary-body"><div class="text-muted text-sm">Loading…</div></div>'; loadCommentary(); }
@@ -418,7 +420,8 @@ const MatchDetailPage = (() => {
 
   // ── CHAT ───────────────────────────────────────────────────────────
   function loadChat() {
-    db.collection('matches').doc(matchId).collection('chat')
+    if (chatUnsubscribe) { chatUnsubscribe(); chatUnsubscribe = null; }
+    chatUnsubscribe = db.collection('matches').doc(matchId).collection('chat')
       .orderBy('timestamp').onSnapshot(snap => {
         const body = document.getElementById('chat-body');
         if (!body) return;
@@ -429,8 +432,8 @@ const MatchDetailPage = (() => {
           return `<div style="display:flex;gap:8px;${isMe?'flex-direction:row-reverse':''}">
             <img src="${m.pic||Utils.initialsAvatar(m.name||'?')}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0"/>
             <div class="chat-bubble ${isMe?'mine':''}">
-              ${!isMe?`<div class="text-xs text-muted" style="margin-bottom:2px">${m.name||'?'}</div>`:''}
-              <div class="text-sm">${m.text}</div>
+              ${!isMe?`<div class="text-xs text-muted" style="margin-bottom:2px">${Utils.escapeHtml(m.name||'?')}</div>`:''}
+              <div class="text-sm">${Utils.escapeHtml(m.text)}</div>
             </div>
           </div>`;
         }).join('');

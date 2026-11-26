@@ -536,6 +536,7 @@ const TeamDetailPage = (() => {
     const html = `
     <div class="dash-layout">
       <div class="dash-main">
+        <a href="#/search" onclick="Router.back(); return false;" class="btn btn-ghost btn-sm" style="margin-bottom:12px;padding-left:0">← Back</a>
         <div class="card card-body" style="display:flex;align-items:center;gap:16px;margin-bottom:24px">
           <div style="width:80px;height:80px;border-radius:12px;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:32px;flex-shrink:0;border:2px solid var(--border)">
             ${extName.charAt(0)}

@@ -72,7 +72,7 @@ const SearchPage = (() => {
       player: 'Find Bails users and official cricketers worldwide.',
       team: 'Find international, IPL, Ranji, county, and franchise teams.',
       tournament: 'Find ICC events, domestic leagues, and historical tournaments.',
-      match: 'Select teams and date range to find matches.'
+      match: 'Select teams to find recent, live, and upcoming matches.'
     };
     return `<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Start searching</div><div class="empty-desc">${descs[activeType]||''}</div></div>`;
   }
@@ -144,14 +144,17 @@ const SearchPage = (() => {
     for (const p of official) {
       const roleColor = {'Batter':'var(--accent)','Bowler':'var(--blue)','All-rounder':'var(--gold)','Wicket-keeper':'var(--green)'}[p.role]||'var(--muted)';
       const pseudoUsername = '@' + p.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const avatarHtml = p.image
+        ? `<img src="${Utils.escapeHtml(p.image)}" alt="${Utils.escapeHtml(p.name)}" style="width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--surface2)" onerror="this.outerHTML='<div style=\\'width:44px;height:44px;border-radius:50%;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0\\'>${flag(p.country)}</div>'"/>`
+        : `<div style="width:44px;height:44px;border-radius:50%;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">${flag(p.country)}</div>`;
       html += `<a href="#/player/ext_${encodeURIComponent(p.name)}" class="card card-clickable card-body" style="display:flex;align-items:center;gap:14px">
-        <div style="width:44px;height:44px;border-radius:50%;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">${flag(p.country)}</div>
+        ${avatarHtml}
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:15px">${p.name}</div>
+          <div style="font-weight:700;font-size:15px">${Utils.escapeHtml(p.name)}</div>
           <div class="text-xs text-muted" style="margin-bottom:2px">${pseudoUsername}</div>
           <div class="text-xs" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">
-            ${p.country?`<span class="text-muted">${p.country}</span>`:''}
-            ${p.role?`<span style="color:${roleColor};font-weight:600">${p.role}</span>`:''}
+            ${p.country?`<span class="text-muted">${Utils.escapeHtml(p.country)}</span>`:''}
+            ${p.role?`<span style="color:${roleColor};font-weight:600">${Utils.escapeHtml(p.role)}</span>`:''}
             ${p.gender==='women'?`<span class="ext-gender-tag" style="font-size:10px">Women's</span>`:''}
             <span style="color:var(--muted);opacity:.6;font-size:10px">🌐 Official</span>
           </div>
@@ -183,6 +186,12 @@ const SearchPage = (() => {
     const bailsTeams = bailsSnap ? bailsSnap.docs.map(d=>({...d.data(),id:d.id,_isBails:true})) : [];
 
     // Official teams fuzzy search
+    const teamPriority = t => {
+      const ty = (t.type || '').toLowerCase();
+      if (ty.includes('international')) return 2;
+      if (ty.includes('associate')) return 1;
+      return 0;
+    };
     const official = _teamsList.filter(t => {
       const isW = t.gender === 'women' || (t.name && t.name.toLowerCase().includes('women')) || (t.type && t.type.toLowerCase().includes('women'));
       if (isW && !_showWomen) return false;
@@ -190,10 +199,8 @@ const SearchPage = (() => {
       const hay = `${t.name} ${t.country||''} ${t.type||''}`.toLowerCase();
       return hay.includes(qLow);
     }).sort((a,b) => {
-      const aInt = (a.type || '').toLowerCase().includes('international');
-      const bInt = (b.type || '').toLowerCase().includes('international');
-      if (aInt && !bInt) return -1;
-      if (!aInt && bInt) return 1;
+      const pa = teamPriority(a), pb = teamPriority(b);
+      if (pa !== pb) return pb - pa;
       return 0;
     }).slice(0,20);
 
@@ -217,10 +224,10 @@ const SearchPage = (() => {
       html += `<a href="#/team/ext_${encodeURIComponent(t.name)}" class="card card-clickable card-body" style="display:flex;align-items:center;gap:14px">
         <div style="width:44px;height:44px;border-radius:10px;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">${flag(t.country)}</div>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:15px">${t.name}</div>
+          <div style="font-weight:700;font-size:15px">${Utils.escapeHtml(t.name)}</div>
           <div class="text-xs" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">
-            ${t.country?`<span class="text-muted">${t.country}</span>`:''}
-            ${t.type?`<span style="color:${typeColor};font-weight:600">${t.type}</span>`:''}
+            ${t.country?`<span class="text-muted">${Utils.escapeHtml(t.country)}</span>`:''}
+            ${t.type?`<span style="color:${typeColor};font-weight:600">${Utils.escapeHtml(t.type)}</span>`:''}
             <span style="color:var(--muted);opacity:.6;font-size:10px">🌐 Official</span>
           </div>
         </div>
@@ -252,7 +259,7 @@ const SearchPage = (() => {
       const isW = t.gender === 'women' || (t.name && t.name.toLowerCase().includes('women')) || (t.type && t.type.toLowerCase().includes('women'));
       if (isW && !_showWomen) return false;
       if (!isW && !_showMen) return false;
-      const hay = `${t.name} ${t.country||''} ${t.type||''}`.toLowerCase();
+      const hay = `${t.name} ${t.aliases||''} ${t.country||''} ${t.type||''}`.toLowerCase();
       return hay.includes(qLow);
     }).slice(0,20);
 
@@ -276,12 +283,12 @@ const SearchPage = (() => {
       html += `<div class="card card-body" style="display:flex;align-items:center;gap:14px">
         <div style="width:44px;height:44px;border-radius:10px;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">${icc?'🏆':flag(t.country)}</div>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:15px">${t.name}</div>
+          <div style="font-weight:700;font-size:15px">${Utils.escapeHtml(t.name)}</div>
           <div class="text-xs" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">
-            ${t.country?`<span class="text-muted">${t.country}</span>`:''}
-            ${t.type?`<span style="color:${icc?'var(--gold)':'var(--accent)'};font-weight:600">${t.type}</span>`:''}
-            ${t.frequency?`<span class="text-muted">${t.frequency}</span>`:''}
-            ${t.inception?`<span class="text-muted">est. ${t.inception}</span>`:''}
+            ${t.country?`<span class="text-muted">${Utils.escapeHtml(t.country)}</span>`:''}
+            ${t.type?`<span style="color:${icc?'var(--gold)':'var(--accent)'};font-weight:600">${Utils.escapeHtml(t.type)}</span>`:''}
+            ${t.frequency?`<span class="text-muted">${Utils.escapeHtml(t.frequency)}</span>`:''}
+            ${t.inception?`<span class="text-muted">est. ${Utils.escapeHtml(t.inception)}</span>`:''}
             <span style="color:var(--muted);opacity:.6;font-size:10px">🌐 Official</span>
           </div>
         </div>
@@ -336,6 +343,8 @@ const SearchPage = (() => {
   }
 
   function _teamAutocomplete(inp, ddId, stateKey) {
+    if (stateKey === '_matchTeam1') _matchTeam1 = inp.value.trim();
+    else _matchTeam2 = inp.value.trim();
     const q = inp.value.trim().toLowerCase();
     const dd = document.getElementById(ddId);
     if (!dd) return;
@@ -345,8 +354,8 @@ const SearchPage = (() => {
     dd.innerHTML = matches.map(t =>
       `<div class="autocomplete-item" onclick="SearchPage._pickTeam('${inp.id}','${ddId}','${stateKey}','${t.name.replace(/'/g,"\\'")}')">
         <span style="font-size:16px">${flag(t.country)}</span>
-        <span style="font-weight:600">${t.name}</span>
-        <span class="text-xs text-muted" style="margin-left:auto">${t.type||''}</span>
+        <span style="font-weight:600">${Utils.escapeHtml(t.name)}</span>
+        <span class="text-xs text-muted" style="margin-left:auto">${Utils.escapeHtml(t.type||'')}</span>
       </div>`
     ).join('');
     dd.style.display = 'block';
@@ -367,44 +376,45 @@ const SearchPage = (() => {
   }
 
   async function _runMatchSearch() {
+    // Sync directly from inputs in case user typed without clicking autocomplete
+    const inp1 = document.getElementById('match-team1-inp');
+    const inp2 = document.getElementById('match-team2-inp');
+    if (inp1) _matchTeam1 = inp1.value.trim();
+    if (inp2) _matchTeam2 = inp2.value.trim();
+
     if (!_matchTeam1) { Utils.toast('Please enter at least Team 1', 'error'); return; }
     const resultEl = document.getElementById('match-results');
     if (!resultEl) return;
     resultEl.innerHTML = `<div class="text-muted text-sm" style="padding:8px 0">Searching…</div>`;
 
-    // Bails internal matches
+    // Bails internal matches (check both team1NameLower and team2NameLower)
     let bailsMatches = [];
     try {
-      if (_matchTeam1 && !_matchTeam2) {
-        const t1Low = _matchTeam1.toLowerCase();
-        const snap = await db.collection('matches')
-          .where('team1NameLower', '>=', t1Low)
-          .where('team1NameLower', '<=', t1Low + '\uf8ff')
-          .limit(20).get();
-        bailsMatches = snap.docs.map(d => ({ id: d.id, ...d.data(), _isBails: true }));
-      } else if (_matchTeam1 && _matchTeam2) {
-        // Find teams by name
-        const snaps = await Promise.all([
-          db.collection('teams').where('nameLower','==',_matchTeam1.toLowerCase()).limit(1).get(),
-          db.collection('teams').where('nameLower','==',_matchTeam2.toLowerCase()).limit(1).get()
-        ]);
-        const teamIds = snaps.map(s => s.empty ? null : s.docs[0].id);
-        if (!teamIds[0] && !teamIds[1]) {
-          bailsMatches = [];
-        } else {
-          let q = db.collection('matches');
-          if (teamIds[0]) q = q.where('participants', 'array-contains', teamIds[0]);
-          if (teamIds[1]) q = q.where('participants', 'array-contains', teamIds[1]);
-          const snap = await q.get();
-          bailsMatches = snap.docs.map(d=>({id:d.id,...d.data(),_isBails:true}));
+      const t1Low = _matchTeam1.toLowerCase();
+      const [s1, s2] = await Promise.all([
+        db.collection('matches').where('team1NameLower', '>=', t1Low).where('team1NameLower', '<=', t1Low + '\uf8ff').limit(20).get(),
+        db.collection('matches').where('team2NameLower', '>=', t1Low).where('team2NameLower', '<=', t1Low + '\uf8ff').limit(20).get()
+      ]);
+      const seenIds = new Set();
+      [...s1.docs, ...s2.docs].forEach(d => {
+        if (!seenIds.has(d.id)) {
+          seenIds.add(d.id);
+          bailsMatches.push({ id: d.id, ...d.data(), _isBails: true });
         }
+      });
+      if (_matchTeam2) {
+        const t2Low = _matchTeam2.toLowerCase();
+        bailsMatches = bailsMatches.filter(m =>
+          ((m.team1NameLower || '').includes(t1Low) && (m.team2NameLower || '').includes(t2Low)) ||
+          ((m.team2NameLower || '').includes(t1Low) && (m.team1NameLower || '').includes(t2Low))
+        );
       }
 
       // Sort Bails matches most recent to older
       bailsMatches.sort((a,b) => {
-        const da = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
-        const db = b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0;
-        return db - da;
+        const da = a.scheduledAt?.toDate ? a.scheduledAt.toDate().getTime() : (a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0);
+        const dbTime = b.scheduledAt?.toDate ? b.scheduledAt.toDate().getTime() : (b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0);
+        return dbTime - da;
       });
     } catch(e) {}
 
@@ -434,7 +444,7 @@ const SearchPage = (() => {
     } catch(e) {}
 
     if (!bailsMatches.length && !extMatches.length) {
-      resultEl.innerHTML = `<div class="empty-state"><div class="empty-icon">🏏</div><div class="empty-title">No matches found</div><div class="empty-desc">Try different teams or a wider date range.</div></div>`;
+      resultEl.innerHTML = `<div class="empty-state"><div class="empty-icon">🏏</div><div class="empty-title">No matches found</div><div class="empty-desc">Try searching with a different team name.</div></div>`;
       return;
     }
 

@@ -77,6 +77,7 @@ const LiveCricketPage = (() => {
     return _matches.filter(m => {
       if (_statusFilter === 'live'      && !m.isLive)      return false;
       if (_statusFilter === 'upcoming'  && !m.isUpcoming)  return false;
+      if (_statusFilter === 'completed' && !m.isCompleted) return false;
       const isW = m.gender === 'women' || (m.name && m.name.toLowerCase().includes('women')) || (m.matchType && m.matchType.toLowerCase().includes('women'));
       if (isW && !_showWomen) return false;
       if (!isW && !_showMen) return false;
@@ -216,25 +217,25 @@ const LiveCricketPage = (() => {
       return;
     }
     Utils.render(`
-      <div class="page-title" style="margin-bottom:4px">${m.name}</div>
-      <div class="text-xs text-muted" style="margin-bottom:18px">${m.matchType}${m.venue ? ' · '+m.venue : ''} · via ${m.source}</div>
+      <div class="page-title" style="margin-bottom:4px">${Utils.escapeHtml(m.name)}</div>
+      <div class="text-xs text-muted" style="margin-bottom:18px">${Utils.escapeHtml(m.matchType)}${m.venue ? ' · '+Utils.escapeHtml(m.venue) : ''} · via ${Utils.escapeHtml(m.source)}</div>
 
       <div class="card card-body ext-detail-card">
         <div class="ext-detail-team-row">
-          ${m.team1.logo ? `<img src="${m.team1.logo}" class="ext-team-logo"/>` : ''}
+          ${m.team1.logo ? `<img src="${Utils.escapeHtml(m.team1.logo)}" class="ext-team-logo"/>` : ''}
           <div style="flex:1">
-            <div class="ext-detail-team-name">${m.team1.name}</div>
-            <div class="ext-detail-score">${m.team1.score || 'Yet to bat'}${m.team1.overs!=null?` <span class="text-muted text-sm">(${m.team1.overs} ov)</span>`:''}</div>
+            <div class="ext-detail-team-name">${Utils.escapeHtml(m.team1.name)}</div>
+            <div class="ext-detail-score">${Utils.escapeHtml(m.team1.score) || 'Yet to bat'}${m.team1.overs!=null?` <span class="text-muted text-sm">(${Utils.escapeHtml(String(m.team1.overs))} ov)</span>`:''}</div>
           </div>
         </div>
         <div class="ext-detail-team-row">
-          ${m.team2.logo ? `<img src="${m.team2.logo}" class="ext-team-logo"/>` : ''}
+          ${m.team2.logo ? `<img src="${Utils.escapeHtml(m.team2.logo)}" class="ext-team-logo"/>` : ''}
           <div style="flex:1">
-            <div class="ext-detail-team-name">${m.team2.name}</div>
-            <div class="ext-detail-score">${m.team2.score || 'Yet to bat'}${m.team2.overs!=null?` <span class="text-muted text-sm">(${m.team2.overs} ov)</span>`:''}</div>
+            <div class="ext-detail-team-name">${Utils.escapeHtml(m.team2.name)}</div>
+            <div class="ext-detail-score">${Utils.escapeHtml(m.team2.score) || 'Yet to bat'}${m.team2.overs!=null?` <span class="text-muted text-sm">(${Utils.escapeHtml(String(m.team2.overs))} ov)</span>`:''}</div>
           </div>
         </div>
-        <div class="result-text" style="margin-top:10px">${m.statusText}</div>
+        <div class="result-text" style="margin-top:10px">${Utils.escapeHtml(m.statusText)}</div>
       </div>
 
       ${renderScorecardHighlights(m.scorecard)}
