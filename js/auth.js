@@ -18,6 +18,10 @@ const Auth = (() => {
   function init() {
     auth.onAuthStateChanged(async user => {
       currentUser = user;
+      try {
+        if (user) localStorage.setItem('bails_has_auth', '1');
+        else localStorage.removeItem('bails_has_auth');
+      } catch (_) {}
       if (user) { await loadProfile(user.uid); updateNav(user); }
       else { userProfile = null; updateNav(null); }
       if (!_readyFired) { _readyFired = true; _readyResolve(); }

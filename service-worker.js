@@ -8,7 +8,7 @@
 // indefinitely — the browser only checks for SW updates by diffing this file's
 // bytes, so if this string never changes, the old service worker (and its old
 // cache) never gets replaced, even after a fresh `firebase deploy`.
-const CACHE_NAME = 'bails-v28-spark';
+const CACHE_NAME = 'bails-v29-spark';
 
 const STATIC_ASSETS = [
   '/', '/index.html', '/css/main.css',
@@ -52,18 +52,37 @@ self.addEventListener('fetch', e => {
 
   if (e.request.method !== 'GET') return;
 
+  // Navigation / HTML: network-first with 1.5s timeout so slow networks don't stall boot
+  if (e.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    e.respondWith(
+      Promise.race([
+        fetch(e.request).then(response => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
+          }
+          return response;
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('nav-timeout')), 1500))
+      ]).catch(() =>
+        caches.match(e.request).then(cached => cached || caches.match('/index.html'))
+      )
+    );
+    return;
+  }
+
+  // Static JS/CSS/manifest: stale-while-revalidate for instant loads
   e.respondWith(
-    fetch(e.request)
-      .then(response => {
+    caches.match(e.request).then(cached => {
+      const fetchPromise = fetch(e.request).then(response => {
         if (response.ok) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
         }
         return response;
-      })
-      .catch(() =>
-        caches.match(e.request).then(cached => cached || caches.match('/index.html'))
-      )
+      }).catch(() => cached);
+      return cached || fetchPromise;
+    })
   );
 });
 

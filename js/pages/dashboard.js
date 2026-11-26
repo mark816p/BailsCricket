@@ -216,12 +216,28 @@ const DashboardPage = (() => {
     let extMatches = [];
     let staleData = false;
 
+    const filterAndSort = matches => {
+      const filtered = (matches || []).filter(m => {
+        return m.isLive || m.isUpcoming || (m.isCompleted && LiveCricket.isWithinPast3Days(m));
+      }).map(m => ({ ...m, isExternal: true }));
+      return typeof LiveCricket !== 'undefined' && LiveCricket.sortMatchesByPopularity
+        ? LiveCricket.sortMatchesByPopularity(filtered)
+        : filtered;
+    };
+
     if (typeof LiveCricket !== 'undefined') {
+      // Paint immediately from localStorage cache if available so the user sees matches in 0ms
+      if (LiveCricket.getQuickCached && !_allPopularMatches.length) {
+        const quick = LiveCricket.getQuickCached();
+        if (quick && quick.matches && quick.matches.length) {
+          _allPopularMatches = filterAndSort(quick.matches);
+          onPopularFilterChange();
+        }
+      }
+
       try {
         const extData = await LiveCricket.refreshIfStale(false);
-        extMatches = (extData.matches || []).filter(m => {
-          return m.isLive || m.isUpcoming || (m.isCompleted && LiveCricket.isWithinPast3Days(m));
-        }).map(m => ({ ...m, isExternal: true }));
+        extMatches = extData.matches || [];
         if (extData.budgetExhausted) staleData = true;
       } catch(e) { console.warn('Live cricket fetch error in dashboard', e); }
     }
@@ -229,10 +245,7 @@ const DashboardPage = (() => {
     const warningEl = document.getElementById('stale-data-warning');
     if (warningEl && staleData) warningEl.style.display = 'inline-block';
 
-    _allPopularMatches = typeof LiveCricket !== 'undefined' && LiveCricket.sortMatchesByPopularity
-      ? LiveCricket.sortMatchesByPopularity(extMatches)
-      : extMatches;
-
+    _allPopularMatches = filterAndSort(extMatches);
     onPopularFilterChange();
   }
 

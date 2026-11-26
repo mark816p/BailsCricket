@@ -133,12 +133,31 @@ const Utils = (() => {
     catch { return null; }
   }
 
+  // ── On-demand script loader ────────────────────────────────────────────────
+  const _scriptPromises = {};
+  function loadScript(src) {
+    if (_scriptPromises[src]) return _scriptPromises[src];
+    _scriptPromises[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => { delete _scriptPromises[src]; reject(new Error(`Failed to load ${src}`)); };
+      document.head.appendChild(s);
+    });
+    return _scriptPromises[src];
+  }
+
   // ── Scorecard export ───────────────────────────────────────────────────────
   async function exportScorecard(elementId) {
     const el = document.getElementById(elementId);
-    if (!el || !window.html2canvas) { toast('Export not available.', 'error'); return; }
+    if (!el) { toast('Export not available.', 'error'); return; }
     try {
       toast('Generating image…', 'info');
+      if (!window.html2canvas) {
+        await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      }
+      if (!window.html2canvas) { toast('Export not available.', 'error'); return; }
       const canvas = await html2canvas(el, { backgroundColor:'#0f0f11', scale:2, logging:false, useCORS:true });
       const link   = document.createElement('a');
       link.download = 'bails-scorecard.png'; link.href = canvas.toDataURL('image/png'); link.click();
@@ -159,13 +178,19 @@ const Utils = (() => {
         <button class="btn btn-outline btn-sm" style="margin-top:12px" onclick="navigator.clipboard.writeText('${url}').then(()=>Utils.toast('Link copied!','success'))">📋 Copy Link</button>
       </div>
     `);
-    setTimeout(() => {
-      if (window.QRCode) new QRCode(document.getElementById('qr-canvas'), {
-        text:url, width:200, height:200,
-        colorDark:'#f4f4f5', colorLight:'#0f0f11',
-        correctLevel: QRCode.CorrectLevel.M
-      });
-    }, 50);
+    (async () => {
+      try {
+        if (!window.QRCode) {
+          await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js');
+        }
+        const target = document.getElementById('qr-canvas');
+        if (target && window.QRCode) new QRCode(target, {
+          text:url, width:200, height:200,
+          colorDark:'#f4f4f5', colorLight:'#0f0f11',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } catch (e) { console.warn('QR load failed:', e); }
+    })();
   }
 
   // ── DLS Calculator ─────────────────────────────────────────────────────────
@@ -207,8 +232,8 @@ const Utils = (() => {
   const WICKET_TYPES  = ['Bowled','Caught Behind','Stumping','Run Out','LBW','Caught Out','Retired Hurt','Retired Out'];
   const FORMATS       = { 'T5':5,'T10':10,'T20':20,'ODI':50,'2-Day':90,'3-Day':120,'Test':180,'Custom':null };
   const PLAYER_ROLES  = ['Batsman','Bowler','All-rounder','Wicket-keeper','Captain'];
-  // Bump APP_VERSION AND service-worker.js CACHE_NAME = 'bails-v28-spark'; on every deploy
-  const APP_VERSION   = 'v28';
+  // Bump APP_VERSION AND service-worker.js CACHE_NAME = 'bails-v29-spark'; on every deploy
+  const APP_VERSION   = 'v29';
 
   return {
     toast, modal, closeModal,

@@ -12,6 +12,9 @@
   <meta name="twitter:title" content="Bails — Cricket Scorer"/>
   <meta name="twitter:description" content="Free ball-by-ball cricket scoring, live tournament management, career stats, and DLS calculations."/>
   <meta name="theme-color" content="#0c0c0e"/>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin/>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin/>
+  <link rel="preconnect" href="https://bails-cricket-api.vercel.app" crossorigin/>
   <link rel="manifest" href="/manifest.json"/>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏏</text></svg>"/>
   <link rel="stylesheet" href="/css/main.css"/>
@@ -80,46 +83,41 @@
   </div>
   <main id="page-root"></main>
 
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
-  <script src="/js/config.js"></script>
-  <script src="/js/utils.js"></script>
-  <script src="/js/auth.js"></script>
-  <script src="/js/router.js"></script>
-  <script src="/js/liveCricketConfig.js"></script>
-  <script src="/js/liveCricket.js"></script>
+  <script defer src="/js/config.js"></script>
+  <script defer src="/js/utils.js"></script>
+  <script defer src="/js/auth.js"></script>
+  <script defer src="/js/router.js"></script>
+  <script defer src="/js/liveCricketConfig.js"></script>
+  <script defer src="/js/liveCricket.js"></script>
 
-  <script src="/js/pages/legal.js"></script>
-  <script src="/js/pages/landing.js"></script>
-  <script src="/js/pages/dashboard.js"></script>
-  <script src="/js/pages/search.js"></script>
-  <script src="/js/pages/my-matches.js"></script>
-  <script src="/js/pages/tournaments.js"></script>
-  <script src="/js/pages/tournament-detail.js"></script>
-  <script src="/js/pages/team-detail.js"></script>
-  <script src="/js/pages/match-detail.js"></script>
-  <script src="/js/pages/match-scoring.js"></script>
-  <script src="/js/pages/profile.js"></script>
-  <script src="/js/pages/player-profile.js"></script>
-  <script src="/js/pages/live-cricket.js"></script>
-  
-  <!-- WebTorrent for P2P cache sharing to reduce API/Server stress -->
-  <script src="https://cdn.jsdelivr.net/npm/webtorrent@latest/webtorrent.min.js"></script>
+  <script defer src="/js/pages/legal.js"></script>
+  <script defer src="/js/pages/landing.js"></script>
+  <script defer src="/js/pages/dashboard.js"></script>
+  <script defer src="/js/pages/search.js"></script>
+  <script defer src="/js/pages/my-matches.js"></script>
+  <script defer src="/js/pages/tournaments.js"></script>
+  <script defer src="/js/pages/tournament-detail.js"></script>
+  <script defer src="/js/pages/team-detail.js"></script>
+  <script defer src="/js/pages/match-detail.js"></script>
+  <script defer src="/js/pages/match-scoring.js"></script>
+  <script defer src="/js/pages/profile.js"></script>
+  <script defer src="/js/pages/player-profile.js"></script>
+  <script defer src="/js/pages/live-cricket.js"></script>
 
-  <script src="/js/app.js"></script>
+  <script defer src="/js/app.js"></script>
   <script>
     // Register the service worker, and if a NEWER service worker takes control
-    // (i.e. this deploy bumped the cache version), force one reload so the
-    // user immediately gets the fresh app shell instead of staying on
-    // whatever was cached on their very first visit.
+    // (updating an existing controller), force one reload so the user gets the
+    // fresh app shell without double-reloading first-time visitors.
     if ('serviceWorker' in navigator) {
       let refreshing = false;
+      const hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (refreshing) return;
+        if (!hadController || refreshing) return;
         refreshing = true;
         window.location.reload();
       });

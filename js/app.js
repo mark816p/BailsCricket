@@ -28,14 +28,23 @@ Router.register('/live-cricket/:id',  LiveCricketPage.render.bind(LiveCricketPag
 Auth.onAuthChange((user, profile) => {
   const label = document.getElementById('nav-profile-label');
   const wrap  = document.getElementById('nav-avatar-wrap');
-  if (!label || !wrap) return;
-  if (user && profile) {
-    label.textContent = profile.displayName || user.displayName || 'Profile';
-    const pic = profile.profilePic || Utils.initialsAvatar(profile.displayName || '?');
-    wrap.innerHTML = `<img src="${pic}" style="width:22px;height:22px;border-radius:50%;object-fit:cover"/>`;
-  } else {
-    label.textContent = 'Sign In';
-    wrap.innerHTML = `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+  if (label && wrap) {
+    if (user && profile) {
+      label.textContent = profile.displayName || user.displayName || 'Profile';
+      const pic = profile.profilePic || Utils.initialsAvatar(profile.displayName || '?');
+      wrap.innerHTML = `<img src="${pic}" style="width:22px;height:22px;border-radius:50%;object-fit:cover"/>`;
+    } else {
+      label.textContent = 'Sign In';
+      wrap.innerHTML = `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+    }
+  }
+  if (typeof booted !== 'undefined' && booted && user) {
+    const path = Router.getCurrentPath();
+    if (path === '/' || path === '') {
+      Router.navigate('/dashboard');
+    } else if (path === '/dashboard' && !document.getElementById('dash-stat-strip')) {
+      DashboardPage.render();
+    }
   }
 });
 
@@ -58,40 +67,44 @@ function whenReady(user) {
 Auth.init();
 Auth.startGuestPrompt();
 
-// Wait for Firebase auth to resolve before routing
-// This prevents the flash of landing page for logged-in users
+// Boot fast so the loader never stalls initial paint on slow Auth/IndexedDB.
+// If the user has no cached auth hint or is already on a specific route,
+// render immediately; otherwise wait briefly (max 500ms) for session restore.
 let booted = false;
+function finishBoot(user) {
+  if (booted) return;
+  booted = true;
+  hideLoader();
+  const path = Router.getCurrentPath();
+  if (path === '/' || path === '') {
+    whenReady(user);
+    Router.init();  // registers hashchange listener for all future navigations
+  } else {
+    Router.init();  // registers listener + immediately dispatches current path
+  }
+}
+
+const initialPath = Router.getCurrentPath();
+let hasAuthHint = false;
+try { hasAuthHint = localStorage.getItem('bails_has_auth') === '1'; } catch (_) {}
+
+if ((initialPath !== '/' && initialPath !== '') || !hasAuthHint) {
+  finishBoot(null);
+}
+
 auth.onAuthStateChanged(user => {
   if (!booted) {
-    booted = true;
-    hideLoader();
-    const path = Router.getCurrentPath();
-    if (path === '/' || path === '') {
-      // For root path: handle the auth-based redirect first, then let
-      // the router listen for subsequent hash changes normally.
-      whenReady(user);
-      Router.init();  // registers hashchange listener for all future navigations
-    } else {
-      Router.init();  // registers listener + immediately dispatches current path
-    }
+    finishBoot(user);
   }
 }, err => {
   console.warn('Auth state change error, booting guest mode:', err);
-  if (!booted) {
-    booted = true;
-    hideLoader();
-    Router.init();
-  }
+  finishBoot(null);
 });
 
-// If auth takes too long (offline), fall through after 3s
-setTimeout(() => {
-  if (!booted) {
-    booted = true;
-    hideLoader();
-    Router.init();
-  }
-}, 3000);
+// Cap auth wait for returning logged-in users at 500ms
+if (!booted) {
+  setTimeout(() => finishBoot(null), 500);
+}
 
 // After boot, hash changes are handled by Router.init()'s own listener.
 // Do NOT add another hashchange listener here — Router.init() already calls

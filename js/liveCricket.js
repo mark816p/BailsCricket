@@ -45,7 +45,36 @@ const LiveCricket = (() => {
   const USAGE_DOC  = () => db.collection('externalCache').doc('apiUsage');
   const MATCH_DOC  = id => db.collection('matchCache').doc(_safeDocId(id));
 
+  const LOCAL_CACHE_KEY = 'bails_live_matches_v1';
+
   function _todayUTC() { return new Date().toISOString().slice(0, 10); }
+
+  function _readLocalCache() {
+    try {
+      const raw = localStorage.getItem(LOCAL_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.matches)) return parsed;
+    } catch (_) {}
+    return null;
+  }
+
+  function _writeLocalCache(matches, fetchedAtMs) {
+    try {
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify({ matches, fetchedAtMs }));
+    } catch (_) {}
+  }
+
+  function getQuickCached() {
+    return _readLocalCache() || { matches: [], fetchedAtMs: 0 };
+  }
+
+  function _withTimeout(promise, ms, label = 'timeout') {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(label)), ms))
+    ]);
+  }
 
   // Firestore doc IDs can't contain '/', and have a length ceiling — sanitize
   // any external match id before using it as a doc key.
@@ -56,18 +85,20 @@ const LiveCricket = (() => {
   // ── QUOTA GATE ──────────────────────────────────────────────────────────
   // Atomically checks + increments today's hit count. Returns true if an
   // external call is allowed, false if today's budget is already spent.
-  // This is the ONLY place allowed to authorize a call to the external API.
+  // When using our custom backend (DAILY_HIT_BUDGET >= 100000), skip the
+  // Firestore write transaction so guests and slow connections never block.
   async function _tryConsumeBudget() {
+    if (LiveCricketConfig.DAILY_HIT_BUDGET >= 100000) return true;
     const today = _todayUTC();
     try {
-      return await db.runTransaction(async tx => {
+      return await _withTimeout(db.runTransaction(async tx => {
         const snap = await tx.get(USAGE_DOC());
         const data = snap.exists ? snap.data() : null;
         const hits = (data && data.date === today) ? (data.hits || 0) : 0;
         if (hits >= LiveCricketConfig.DAILY_HIT_BUDGET) return false;
         tx.set(USAGE_DOC(), { date: today, hits: hits + 1 }, { merge: false });
         return true;
-      });
+      }), 2500, 'Budget check timeout');
     } catch (e) {
       console.warn('LiveCricket budget check failed — skipping external call to be safe:', e);
       return false;
@@ -223,22 +254,29 @@ const LiveCricket = (() => {
   // force=true still goes through the budget gate — a manual Refresh tap
   // cannot bypass the daily quota, it only bypasses the TTL staleness check.
   async function refreshIfStale(force = false) {
-    let cachedMatches = [], fetchedAtMs = 0, magnetURI = null;
+    const local = _readLocalCache();
+    let cachedMatches = local ? local.matches : [];
+    let fetchedAtMs   = local ? local.fetchedAtMs : 0;
+
+    const localHasLive = cachedMatches.some(m => m.isLive);
+    const localTtl     = localHasLive ? LiveCricketConfig.TTL_WHEN_LIVE_MS : LiveCricketConfig.TTL_WHEN_IDLE_MS;
+    if (!force && cachedMatches.length > 0 && fetchedAtMs > 0 && (Date.now() - fetchedAtMs) <= localTtl) {
+      return { matches: cachedMatches, fetchedAtMs, fromNetwork: false, budgetExhausted: false };
+    }
+
     try {
-      const snap = await LIST_DOC().get();
+      const snap = await _withTimeout(LIST_DOC().get(), 2500, 'Firestore cache read timeout');
       if (snap.exists) {
         const data = snap.data();
-        cachedMatches = data.matches || [];
-        fetchedAtMs   = data.fetchedAt?.toMillis ? data.fetchedAt.toMillis() : 0;
-        magnetURI     = data.magnetURI || null;
+        const fsFetchedAt = data.fetchedAt?.toMillis ? data.fetchedAt.toMillis() : 0;
+        if (Array.isArray(data.matches) && data.matches.length && fsFetchedAt >= fetchedAtMs) {
+          cachedMatches = data.matches;
+          fetchedAtMs   = fsFetchedAt;
+          _writeLocalCache(cachedMatches, fetchedAtMs);
+        }
       }
     } catch (e) {
       console.warn('LiveCricket list cache read failed:', e);
-    }
-
-    // Join P2P swarm to reduce server stress
-    if (magnetURI && wtClient && !wtClient.get(magnetURI)) {
-      wtClient.add(magnetURI, () => console.log('Joined WebTorrent swarm for live matches'));
     }
 
     const hasLive = cachedMatches.some(m => m.isLive);
@@ -256,35 +294,28 @@ const LiveCricket = (() => {
 
     try {
       const url = `${LiveCricketConfig.API_BASE}/currentMatches?apikey=${encodeURIComponent(LiveCricketConfig.API_KEY)}&offset=0`;
-      const res  = await fetch(url);
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid  = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+      const res  = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (tid) clearTimeout(tid);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (json.status !== 'success' || !Array.isArray(json.data)) {
         throw new Error(json.status || 'Unexpected response shape');
       }
       const matches = json.data.map(_normalizeMatch);
-      const toStore = {
-        matches,
-        fetchedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        date: _todayUTC()
-      };
-      
-      // Cache write with WebTorrent seeding to reduce API usage cap for others
-      if (wtClient) {
-        try {
-          const buf = new TextEncoder().encode(JSON.stringify(matches));
-          buf.name = 'liveMatches.json';
-          wtClient.seed(buf, torrent => {
-            toStore.magnetURI = torrent.magnetURI;
-            LIST_DOC().set(toStore).catch(cacheErr => console.warn('LiveCricket cache write failed:', cacheErr.message));
-          });
-        } catch(e) {
-          LIST_DOC().set(toStore).catch(cacheErr => console.warn('LiveCricket cache write failed:', cacheErr.message));
-        }
-      } else {
+      const nowMs = Date.now();
+      _writeLocalCache(matches, nowMs);
+
+      if (typeof auth !== 'undefined' && auth.currentUser) {
+        const toStore = {
+          matches,
+          fetchedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          date: _todayUTC()
+        };
         LIST_DOC().set(toStore).catch(cacheErr => console.warn('LiveCricket cache write failed:', cacheErr.message));
       }
-      return { matches, fetchedAtMs: Date.now(), fromNetwork: true, budgetExhausted: false };
+      return { matches, fetchedAtMs: nowMs, fromNetwork: true, budgetExhausted: false };
     } catch (e) {
       console.warn('LiveCricket external fetch failed — serving stale cache:', e);
       return { matches: cachedMatches, fetchedAtMs, fromNetwork: false, budgetExhausted: false, error: true };
@@ -417,5 +448,5 @@ const LiveCricket = (() => {
     });
   }
 
-  return { refreshIfStale, getCachedList, getMatchDetail, classifyGender, calculatePopularityScore, sortMatchesByPopularity, isWithinPast3Days };
+  return { refreshIfStale, getCachedList, getQuickCached, getMatchDetail, classifyGender, calculatePopularityScore, sortMatchesByPopularity, isWithinPast3Days };
 })();
